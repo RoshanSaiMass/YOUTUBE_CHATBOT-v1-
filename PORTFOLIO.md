@@ -1,6 +1,6 @@
 # Sai Sarvesh Thatoi’s portfolio
 
-The static site is in `docs/`. It includes the full-screen ASCII transitions, cropped ASCII portrait, portfolio sections and a chatbot that answers using the public profile data in `docs/profile.js`.
+The static site is in `docs/`. It includes the full-screen pixel collapse and rebuild transitions, cropped ASCII portrait, portfolio sections and a chatbot that answers using the public profile data in `docs/profile.js`.
 
 ## Preview locally
 

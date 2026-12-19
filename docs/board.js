@@ -134,14 +134,16 @@ function route(initial = false) {
   const key = Object.hasOwn(sections, hash) && !sections[hash].href ? hash : "overview";
   if (key === currentSection) return;
   currentSection = key;
-  menu.setAttribute("aria-expanded", "false");
-  render(key);
-  if (!initial) {
-    window.scrollTo({ top: 0, behavior: "instant" });
-    document.querySelector("main").focus({ preventScroll: true });
-  }
-  showPortrait(section.querySelector(".portrait canvas"));
-  playPageTransition(section.querySelector("h1"));
+  playPageTransition(() => {
+    menu.setAttribute("aria-expanded", "false");
+    render(key);
+    if (!initial) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      document.querySelector("main").focus({ preventScroll: true });
+    }
+    showPortrait(section.querySelector(".portrait canvas"));
+    return section.querySelector("h1");
+  }, { collapse: !initial });
 }
 
 const topics = [
@@ -241,7 +243,9 @@ for (const [key, item] of Object.entries(sections)) {
   anchor.dataset.section = key;
   add("span", anchor, "", item.icon).setAttribute("aria-hidden", "true");
   add("span", anchor, "", item.title);
-  anchor.addEventListener("click", () => menu.setAttribute("aria-expanded", "false"));
+  anchor.addEventListener("click", () => {
+    if (item.href || key === currentSection) menu.setAttribute("aria-expanded", "false");
+  });
 }
 const availability = document.querySelector("#availability");
 availability.textContent = profile.availability.label;
@@ -249,7 +253,7 @@ availability.classList.toggle("open", profile.availability.open);
 
 menu.onclick = () => menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") === "false"));
 document.querySelector("#replay").onclick = () => {
-  playPageTransition(section.querySelector("h1"));
+  playPageTransition(() => section.querySelector("h1"));
 };
 document.querySelector("#chat-form").addEventListener("submit", event => {
   event.preventDefault();

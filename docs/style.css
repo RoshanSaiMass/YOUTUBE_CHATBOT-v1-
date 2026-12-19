@@ -56,7 +56,7 @@ p, h1, h2, h3 { margin: 0; }
 }
 .hero {
   position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
-  min-height: 410px; padding: clamp(20px, 3vw, 44px);
+  min-height: 465px; padding: clamp(20px, 3vw, 44px);
   background: radial-gradient(ellipse at 82% 49%, #203824 0%, #15241a 36%, #131a15 77%);
 }
 .hero::before {
@@ -152,7 +152,7 @@ p, h1, h2, h3 { margin: 0; }
   .hero-copy { width: 100%; }
   .hero h1 { font-size: clamp(36px, 11vw, 61px); }
   .hero-actions { margin-top: 14px; }
-  .portrait { width: 100%; height: 278px; position: relative; order: -1; margin-bottom: 11px; }
+  .portrait { width: 100%; height: 312px; position: relative; order: -1; margin-bottom: 11px; }
   .portrait canvas { height: calc(100% - 25px); }
   .portrait-tip { opacity: 1; transform: none; bottom: 0; right: 0; font-size: 10px; }
   .cards { grid-template-columns: minmax(0, 1fr); }

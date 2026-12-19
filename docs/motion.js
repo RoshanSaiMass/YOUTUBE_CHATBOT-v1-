@@ -1,16 +1,18 @@
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const symbols = "01+*#%@=$<>/{}:;XZM";
 const transitionCanvas = document.querySelector("#page-transition");
-const blackoutTime = 135;
-const orbitTime = 600;
-const assemblyTime = 1140;
+const collapseTime = 660;
+const blackoutTime = 110;
+const orbitTime = 400;
+const assemblyTime = 940;
 let transitionFrame;
+let pendingPage;
 let portraitObserver;
 
-function prepareCanvas(canvas) {
+function prepareCanvas(canvas, minimumDensity = 1) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
-  const density = Math.min(devicePixelRatio || 1, 2);
+  const density = Math.min(Math.max(devicePixelRatio || 1, minimumDensity), 2);
   canvas.width = Math.ceil(width * density);
   canvas.height = Math.ceil(height * density);
   const ctx = canvas.getContext("2d");
@@ -25,22 +27,31 @@ function showPortrait(canvas) {
   if (!canvas) return;
 
   function render() {
-    const { ctx, width, height } = prepareCanvas(canvas);
+    const { ctx, width, height } = prepareCanvas(canvas, 2);
     const columns = portraitRows[0].length;
-    const cell = Math.min(width * .95 / columns, height * .94 / (portraitRows.length * 1.92));
-    const skip = cell < 1.65 ? 2 : 1;
+    const cell = Math.min(width * .98 / columns, height * .96 / (portraitRows.length * 1.92));
+    const rowHeight = cell * 1.92;
     const x0 = (width - columns * cell) / 2;
-    const y0 = (height - portraitRows.length * cell * 1.92) / 2;
-    const ramp = " .:-=+*oxX#%&@$M";
-    const palette = Array.from(ramp, (_, level) =>
-      `hsla(${145 - level * 2.7}, ${56 + level * 2.4}%, ${29 + level * 3.6}%, ${.35 + level * .042})`);
-    ctx.font = `600 ${Math.max(3, cell * skip * 1.62)}px monospace`;
-    for (let row = 0; row < portraitRows.length; row += skip) {
-      for (let col = 0; col < columns; col += skip) {
+    const y0 = (height - portraitRows.length * rowHeight) / 2;
+    const ramp = " .:-+=*xXoO%#&@M";
+    const pixels = Array.from(ramp, (_, level) =>
+      `hsla(${145 - level * 2.55}, ${48 + level * 2}%, ${7 + level * 4.55}%, ${.70 + level * .019})`);
+    const glyphs = Array.from(ramp, (_, level) =>
+      `hsla(${153 - level * 2.9}, 72%, ${29 + level * 4.15}%, .55)`);
+    ctx.font = `600 ${cell * 1.58}px monospace`;
+
+    for (let row = 0; row < portraitRows.length; row++) {
+      for (let col = 0; col < columns; col++) {
         const level = Number.parseInt(portraitRows[row][col], 16);
         if (level === 0) continue;
-        ctx.fillStyle = palette[level];
-        ctx.fillText(ramp[level], x0 + col * cell, y0 + row * cell * 1.92);
+        const x = x0 + col * cell;
+        const y = y0 + row * rowHeight;
+        ctx.fillStyle = pixels[level];
+        ctx.fillRect(x, y, cell * .94, rowHeight * .89);
+        if (level >= 4) {
+          ctx.fillStyle = glyphs[level];
+          ctx.fillText(ramp[level], x + cell / 2, y + rowHeight / 2);
+        }
       }
     }
   }
@@ -73,7 +84,8 @@ function makeTiles(width, height) {
       const distance = Math.hypot(x - width / 2, y - height / 2) / radius;
       tiles.push({
         ...orbitSeed(), x, y,
-        delay: distance * 270 + Math.random() * 135,
+        collapseDelay: (1 - distance) * 190 + Math.random() * 105,
+        assemblyDelay: distance * 210 + Math.random() * 95,
         glyph: Math.random() < .31 ? symbols[Math.floor(Math.random() * symbols.length)] : "",
         tone: Math.floor(Math.random() * 3)
       });
@@ -118,25 +130,68 @@ function orbitPosition(particle, time, width, height) {
   ];
 }
 
+function commitPage() {
+  const render = pendingPage;
+  pendingPage = null;
+  return render?.();
+}
+
 function stopPageTransition() {
   cancelAnimationFrame(transitionFrame);
   transitionCanvas.hidden = true;
+  commitPage();
 }
 
-function playPageTransition(heading) {
+function smoothStep(progress) {
+  return progress * progress * (3 - 2 * progress);
+}
+
+function revealTiles(ctx, tiles, size, fraction) {
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath();
+  for (const tile of tiles) {
+    const reveal = fraction(tile);
+    if (!reveal) continue;
+    const side = (size + 1) * reveal;
+    ctx.rect(tile.x - side / 2, tile.y - side / 2, side, side);
+  }
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+}
+
+const particleColors = ["#49cd68", "#aafa8f", "#ddffd7"];
+function drawParticle(ctx, tile, x, y, opacity) {
+  ctx.globalAlpha = opacity;
+  ctx.fillStyle = particleColors[tile.tone];
+  if (tile.glyph) ctx.fillText(tile.glyph, x, y);
+  else ctx.fillRect(x, y, tile.tone === 2 ? 2.7 : 1.6, 1.8);
+}
+
+function playPageTransition(render, { collapse = true } = {}) {
+  if (pendingPage && !reducedMotion.matches) {
+    pendingPage = render;
+    return;
+  }
+
   stopPageTransition();
-  if (reducedMotion.matches) return;
+  if (reducedMotion.matches) {
+    render();
+    return;
+  }
+
+  pendingPage = render;
   transitionCanvas.hidden = false;
   const { ctx, width, height } = prepareCanvas(transitionCanvas);
   const { tiles, size } = makeTiles(width, height);
-  const letters = headingLetters(heading, width, height);
-  const colors = ["#49cd68", "#aafa8f", "#ddffd7"];
+  const exitTime = collapse ? collapseTime : 0;
+  const arrivalTime = exitTime + blackoutTime + orbitTime;
   const start = performance.now();
+  let swapped = false;
+  let letters = [];
 
   function draw(now) {
     const time = Math.max(0, now - start);
-    const flight = time - blackoutTime - orbitTime;
-    if (flight >= assemblyTime) {
+    if (time >= arrivalTime + assemblyTime) {
       stopPageTransition();
       return;
     }
@@ -144,50 +199,62 @@ function playPageTransition(heading) {
     ctx.globalAlpha = 1;
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, width, height);
+    ctx.font = "10px monospace";
 
-    if (time >= blackoutTime) {
-      if (flight > 0) {
-        // The growing transparent squares reveal the actual page beneath the canvas.
-        ctx.globalCompositeOperation = "destination-out";
-        ctx.beginPath();
-        for (const tile of tiles) {
-          const reveal = clampProgress((flight - tile.delay - 390) / 270);
-          if (!reveal) continue;
-          const side = (size + 1) * reveal;
-          ctx.rect(tile.x - side / 2, tile.y - side / 2, side, side);
-        }
-        ctx.fill();
-        ctx.globalCompositeOperation = "source-over";
-      }
-
-      const ignition = clampProgress((time - blackoutTime) / 190);
-      ctx.font = "10px monospace";
+    if (time < exitTime) {
+      // Shrinking windows keep the outgoing page visible until each tile breaks away.
+      revealTiles(ctx, tiles, size, tile => 1 - smoothStep(clampProgress((time - tile.collapseDelay) / 175)));
       for (const tile of tiles) {
-        const progress = clampProgress((flight - tile.delay) / 640);
-        if (progress === 1) continue;
-        const travel = progress * progress * (3 - 2 * progress);
-        const [originX, originY] = orbitPosition(tile, time, width, height);
-        const x = originX + (tile.x - originX) * travel;
-        const y = originY + (tile.y - originY) * travel;
-        ctx.globalAlpha = ignition * (.45 + tile.ring * .45) * (1 - progress ** 3);
-        ctx.fillStyle = colors[tile.tone];
-        if (tile.glyph) ctx.fillText(tile.glyph, x, y);
-        else ctx.fillRect(x, y, tile.tone === 2 ? 2.7 : 1.6, 1.8);
+        const progress = clampProgress((time - tile.collapseDelay - 42) / 315);
+        if (progress === 0 || progress === 1) continue;
+        const travel = smoothStep(progress);
+        const [orbitX, orbitY] = orbitPosition(tile, time, width, height);
+        const pull = 1 - .82 * travel;
+        const targetX = width / 2 + (orbitX - width / 2) * pull;
+        const targetY = height / 2 + (orbitY - height / 2) * pull;
+        drawParticle(ctx, tile, tile.x + (targetX - tile.x) * travel,
+                     tile.y + (targetY - tile.y) * travel, Math.sin(progress * Math.PI) * .94);
+      }
+    } else {
+      // Swap sections during the blackout, when the old board has fully collapsed.
+      if (!swapped) {
+        letters = headingLetters(commitPage(), width, height);
+        swapped = true;
       }
 
-      if (flight > 0) {
+      const orbitElapsed = time - exitTime - blackoutTime;
+      if (orbitElapsed >= 0) {
+        const flight = time - arrivalTime;
+        if (flight > 0) {
+          revealTiles(ctx, tiles, size, tile => smoothStep(clampProgress((flight - tile.assemblyDelay - 285) / 235)));
+        }
+
+        const ignition = clampProgress(orbitElapsed / 210);
+        const expansion = .16 + .84 * smoothStep(clampProgress(orbitElapsed / orbitTime));
+        for (const tile of tiles) {
+          const progress = clampProgress((flight - tile.assemblyDelay) / 545);
+          if (progress === 1) continue;
+          const travel = smoothStep(progress);
+          const [orbitX, orbitY] = orbitPosition(tile, time, width, height);
+          const x = width / 2 + (orbitX - width / 2) * expansion;
+          const y = height / 2 + (orbitY - height / 2) * expansion;
+          drawParticle(ctx, tile, x + (tile.x - x) * travel, y + (tile.y - y) * travel,
+                       ignition * (.48 + tile.ring * .45) * (1 - progress ** 3));
+        }
+
         for (const letter of letters) {
-          const progress = clampProgress((flight - letter.delay) / 705);
+          const progress = clampProgress((flight - letter.delay * .78) / 615);
           if (progress === 1 || progress === 0) continue;
-          const travel = progress * progress * (3 - 2 * progress);
-          const [originX, originY] = orbitPosition(letter, time, width, height);
+          const travel = smoothStep(progress);
+          const [x, y] = orbitPosition(letter, time, width, height);
           ctx.globalAlpha = Math.sin(progress * Math.PI) * .98;
           ctx.fillStyle = "#d0ffc5";
           ctx.font = `700 ${letter.fontSize * (.3 + progress * .7)}px monospace`;
-          ctx.fillText(letter.glyph, originX + (letter.x - originX) * travel, originY + (letter.y - originY) * travel);
+          ctx.fillText(letter.glyph, x + (letter.x - x) * travel, y + (letter.y - y) * travel);
         }
       }
     }
+
     transitionFrame = requestAnimationFrame(draw);
   }
 
