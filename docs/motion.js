@@ -1,8 +1,10 @@
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const symbols = "01+*#%@=$<>/{}:;XZM";
-const intro = document.querySelector("#intro");
-const swarmCanvas = document.querySelector("#swarm");
-let introFrame, swarmFrame;
+const transitionCanvas = document.querySelector("#page-transition");
+const blackoutTime = 135;
+const orbitTime = 600;
+const assemblyTime = 1140;
+let transitionFrame;
 let portraitObserver;
 
 function prepareCanvas(canvas) {
@@ -18,139 +20,179 @@ function prepareCanvas(canvas) {
   return { ctx, width, height };
 }
 
-function animatePortrait(canvas, fly) {
+function showPortrait(canvas) {
   portraitObserver?.disconnect();
-  let frame;
-  function render(animate) {
-    cancelAnimationFrame(frame);
+  if (!canvas) return;
+
+  function render() {
     const { ctx, width, height } = prepareCanvas(canvas);
     const columns = portraitRows[0].length;
-    const skip = width < 300 ? 2 : 1;
-    const cell = Math.min(width / columns, height / (portraitRows.length * 1.92));
+    const cell = Math.min(width * .95 / columns, height * .94 / (portraitRows.length * 1.92));
+    const skip = cell < 1.65 ? 2 : 1;
     const x0 = (width - columns * cell) / 2;
     const y0 = (height - portraitRows.length * cell * 1.92) / 2;
     const ramp = " .:-=+*oxX#%&@$M";
-    const palette = [...ramp].map((_, level) =>
-      `hsla(${138 - level * 2.4}, ${53 + level * 2.7}%, ${27 + level * 3.8}%, ${.28 + level * .047})`);
-    const points = [];
-    portraitRows.forEach((row, j) => {
-      if (j % skip !== 0) return;
-      [...row].forEach((value, i) => {
-        const level = Number.parseInt(value, 16);
-        if (!level || i % skip !== 0) return;
-        points.push({
-          x: x0 + i * cell, y: y0 + j * cell * 1.92,
-          dx: (Math.random() - .5) * width * 2.7, dy: (Math.random() - .5) * height * 2.1,
-          delay: Math.random() * .24, color: palette[level], char: ramp[level]
-        });
-      });
-    });
-    const start = performance.now();
-    function draw(now) {
-      const progress = animate ? Math.min(1, (now - start) / 1120) : 1;
-      ctx.clearRect(0, 0, width, height);
-      ctx.font = `600 ${Math.max(3, cell * skip * 1.6)}px monospace`;
-      for (const point of points) {
-        const drift = Math.max(0, 1 - progress * (1 + point.delay)) ** 3;
-        ctx.fillStyle = drift > .09 ? "#9afb81aa" : point.color;
-        ctx.fillText(point.char, point.x + point.dx * drift, point.y + point.dy * drift);
+    const palette = Array.from(ramp, (_, level) =>
+      `hsla(${145 - level * 2.7}, ${56 + level * 2.4}%, ${29 + level * 3.6}%, ${.35 + level * .042})`);
+    ctx.font = `600 ${Math.max(3, cell * skip * 1.62)}px monospace`;
+    for (let row = 0; row < portraitRows.length; row += skip) {
+      for (let col = 0; col < columns; col += skip) {
+        const level = Number.parseInt(portraitRows[row][col], 16);
+        if (level === 0) continue;
+        ctx.fillStyle = palette[level];
+        ctx.fillText(ramp[level], x0 + col * cell, y0 + row * cell * 1.92);
       }
-      if (progress < 1 && canvas.isConnected) frame = requestAnimationFrame(draw);
     }
-    draw(start);
   }
-  render(fly && !reducedMotion.matches);
-  let first = true;
-  portraitObserver = new ResizeObserver(() => {
-    if (!first) render(false);
-    first = false;
-  });
+
+  render();
+  portraitObserver = new ResizeObserver(render);
   portraitObserver.observe(canvas);
 }
 
-function animateHeading(heading) {
-  if (reducedMotion.matches) return;
+const clampProgress = (value) => Math.max(0, Math.min(1, value));
+
+function orbitSeed() {
+  const ringIndex = Math.floor(Math.random() * 4);
+  return {
+    angle: Math.random() * 2 * Math.PI,
+    ring: .23 + ringIndex * .235 + (Math.random() - .5) * .07,
+    tilt: (ringIndex - 1.5) * .73 + (Math.random() - .5) * .09,
+    speed: 2.9 - ringIndex * .32 + Math.random() * .58
+  };
+}
+
+function makeTiles(width, height) {
+  const size = Math.max(14, Math.ceil(Math.sqrt(width * height / 2150)));
+  const radius = Math.hypot(width / 2, height / 2);
+  const tiles = [];
+  for (let top = 0; top < height; top += size) {
+    for (let left = 0; left < width; left += size) {
+      const x = left + size / 2;
+      const y = top + size / 2;
+      const distance = Math.hypot(x - width / 2, y - height / 2) / radius;
+      tiles.push({
+        ...orbitSeed(), x, y,
+        delay: distance * 270 + Math.random() * 135,
+        glyph: Math.random() < .31 ? symbols[Math.floor(Math.random() * symbols.length)] : "",
+        tone: Math.floor(Math.random() * 3)
+      });
+    }
+  }
+  return { tiles, size };
+}
+
+function headingLetters(heading, width, height) {
+  if (!heading) return [];
   const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
-  const textNodes = [];
-  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  const range = document.createRange();
+  const fontSize = Number.parseFloat(getComputedStyle(heading).fontSize);
   const letters = [];
-  for (const node of textNodes) {
-    const fragment = document.createDocumentFragment();
-    for (const character of node.textContent) {
-      if (/\s/.test(character)) {
-        fragment.append(character);
-        continue;
-      }
-      const glyph = document.createElement("span");
-      glyph.className = "glyph";
-      glyph.textContent = character;
-      fragment.append(glyph);
-      letters.push(glyph);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    for (let i = 0; i < node.length; i++) {
+      const glyph = node.data[i];
+      if (/\s/.test(glyph)) continue;
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const bounds = range.getBoundingClientRect();
+      const x = bounds.x + bounds.width / 2;
+      const y = bounds.y + bounds.height / 2;
+      if (x < 0 || y < 0 || x > width || y > height) continue;
+      letters.push({ ...orbitSeed(), x, y, glyph, fontSize, delay: 50 + Math.min(200, letters.length * 13) });
     }
-    node.replaceWith(fragment);
   }
-  const animations = letters.map((glyph, i) => glyph.animate([
-    { opacity: 0, transform: `translate(${(Math.random() - .5) * 210}px, ${(Math.random() - .5) * 155}px) rotate(${(Math.random() - .5) * 70}deg)`, color: "#aafa8f" },
-    { opacity: 1, transform: "none" }
-  ], { duration: 680, delay: i * 13, easing: "cubic-bezier(.17,.85,.28,1)", fill: "backwards" }));
-  return animations;
+  return letters;
 }
 
-function scatterTo(target, count = 430) {
-  cancelAnimationFrame(swarmFrame);
-  const { ctx, width, height } = prepareCanvas(swarmCanvas);
+function orbitPosition(particle, time, width, height) {
+  const seconds = time / 1000;
+  const angle = particle.angle + particle.speed * seconds;
+  const spin = particle.tilt + seconds * .7;
+  const radius = Math.min(width, height) * .40 * particle.ring;
+  const x = Math.cos(angle) * radius;
+  const y = Math.sin(angle) * radius * .28;
+  return [
+    width / 2 + x * Math.cos(spin) - y * Math.sin(spin),
+    height / 2 + x * Math.sin(spin) + y * Math.cos(spin)
+  ];
+}
+
+function stopPageTransition() {
+  cancelAnimationFrame(transitionFrame);
+  transitionCanvas.hidden = true;
+}
+
+function playPageTransition(heading) {
+  stopPageTransition();
   if (reducedMotion.matches) return;
-  const rect = target.getBoundingClientRect();
-  const burst = Array.from({ length: count }, () => ({
-    x: rect.x + Math.random() * rect.width,
-    y: rect.y + Math.random() * Math.min(rect.height, height),
-    angle: Math.random() * Math.PI * 2,
-    radius: Math.random() * Math.max(width, height) * .8,
-    letter: symbols[Math.floor(Math.random() * symbols.length)]
-  }));
+  transitionCanvas.hidden = false;
+  const { ctx, width, height } = prepareCanvas(transitionCanvas);
+  const { tiles, size } = makeTiles(width, height);
+  const letters = headingLetters(heading, width, height);
+  const colors = ["#49cd68", "#aafa8f", "#ddffd7"];
   const start = performance.now();
-  function draw(now) {
-    const t = Math.min(1, (now - start) / 770);
-    ctx.clearRect(0, 0, width, height);
-    if (t >= 1) return;
-    ctx.font = "11px monospace";
-    ctx.fillStyle = `rgba(159,255,135,${Math.sin(t * Math.PI) * .62})`;
-    for (const glyph of burst) {
-      const radius = glyph.radius * (1 - t) ** 2;
-      const spin = glyph.angle + (1 - t) * 3;
-      ctx.fillText(glyph.letter, glyph.x + radius * Math.cos(spin), glyph.y + radius * Math.sin(spin));
-    }
-    swarmFrame = requestAnimationFrame(draw);
-  }
-  swarmFrame = requestAnimationFrame(draw);
-}
 
-function playIntro(reveal) {
-  cancelAnimationFrame(introFrame);
-  if (reducedMotion.matches) return reveal();
-  intro.hidden = false;
-  const { ctx, width, height } = prepareCanvas(document.querySelector("#orbit"));
-  const start = performance.now();
   function draw(now) {
-    const elapsed = now - start;
-    if (elapsed > 1250) {
-      intro.hidden = true;
-      reveal();
+    const time = Math.max(0, now - start);
+    const flight = time - blackoutTime - orbitTime;
+    if (flight >= assemblyTime) {
+      stopPageTransition();
       return;
     }
-    ctx.clearRect(0, 0, width, height);
-    ctx.font = "13px monospace";
-    for (let i = 0; i < 38; i++) {
-      const angle = i * 2.4 + elapsed * .006;
-      const radius = 6 + (i % 13) * 4;
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius * .37;
-      ctx.fillStyle = `rgba(170,250,143,${.55 + .42 * Math.sin(angle)})`;
-      ctx.fillText(symbols[i % symbols.length], width / 2 + x, height / 2 + y + x * Math.cos(elapsed * .002) * .64);
+
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, width, height);
+
+    if (time >= blackoutTime) {
+      if (flight > 0) {
+        // The growing transparent squares reveal the actual page beneath the canvas.
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        for (const tile of tiles) {
+          const reveal = clampProgress((flight - tile.delay - 390) / 270);
+          if (!reveal) continue;
+          const side = (size + 1) * reveal;
+          ctx.rect(tile.x - side / 2, tile.y - side / 2, side, side);
+        }
+        ctx.fill();
+        ctx.globalCompositeOperation = "source-over";
+      }
+
+      const ignition = clampProgress((time - blackoutTime) / 190);
+      ctx.font = "10px monospace";
+      for (const tile of tiles) {
+        const progress = clampProgress((flight - tile.delay) / 640);
+        if (progress === 1) continue;
+        const travel = progress * progress * (3 - 2 * progress);
+        const [originX, originY] = orbitPosition(tile, time, width, height);
+        const x = originX + (tile.x - originX) * travel;
+        const y = originY + (tile.y - originY) * travel;
+        ctx.globalAlpha = ignition * (.45 + tile.ring * .45) * (1 - progress ** 3);
+        ctx.fillStyle = colors[tile.tone];
+        if (tile.glyph) ctx.fillText(tile.glyph, x, y);
+        else ctx.fillRect(x, y, tile.tone === 2 ? 2.7 : 1.6, 1.8);
+      }
+
+      if (flight > 0) {
+        for (const letter of letters) {
+          const progress = clampProgress((flight - letter.delay) / 705);
+          if (progress === 1 || progress === 0) continue;
+          const travel = progress * progress * (3 - 2 * progress);
+          const [originX, originY] = orbitPosition(letter, time, width, height);
+          ctx.globalAlpha = Math.sin(progress * Math.PI) * .98;
+          ctx.fillStyle = "#d0ffc5";
+          ctx.font = `700 ${letter.fontSize * (.3 + progress * .7)}px monospace`;
+          ctx.fillText(letter.glyph, originX + (letter.x - originX) * travel, originY + (letter.y - originY) * travel);
+        }
+      }
     }
-    ctx.fillStyle = "#aafa8f";
-    ctx.fillText("LOADING PORTFOLIO", width / 2, height / 2 + 79);
-    introFrame = requestAnimationFrame(draw);
+    transitionFrame = requestAnimationFrame(draw);
   }
-  introFrame = requestAnimationFrame(draw);
+
+  draw(start);
 }
+
+window.addEventListener("resize", stopPageTransition);
+reducedMotion.addEventListener("change", stopPageTransition);

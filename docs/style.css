@@ -120,11 +120,7 @@ p, h1, h2, h3 { margin: 0; }
 #question { min-width: 0; flex: 1; background: transparent; border: 0; padding: 4px 6px; color: var(--light); font-size: 13px; }
 #chat-form button { width: 30px; height: 30px; border: 0; border-radius: 4px; background: var(--green); color: #0d1a0e; font: bold 18px var(--mono); }
 .chat-note { padding: 8px 13px 12px; }
-.intro, .swarm { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.intro { z-index: 5; background: #101412; }
-.intro canvas { width: 100%; height: 100%; }
-.swarm { z-index: 6; }
-.glyph { display: inline-block; white-space: pre; }
+.page-transition { position: fixed; inset: 0; z-index: 15; width: 100%; height: 100%; }
 .noscript { padding: 1rem; }
 @media (max-width: 1170px) {
   .workspace-grid { grid-template-columns: minmax(0, 1fr) minmax(245px, 265px); }
@@ -156,8 +152,9 @@ p, h1, h2, h3 { margin: 0; }
   .hero-copy { width: 100%; }
   .hero h1 { font-size: clamp(36px, 11vw, 61px); }
   .hero-actions { margin-top: 14px; }
-  .portrait { width: 100%; height: 235px; position: relative; order: -1; margin-bottom: 11px; }
-  .portrait-tip { opacity: 1; transform: none; bottom: 3px; right: 0; font-size: 10px; }
+  .portrait { width: 100%; height: 278px; position: relative; order: -1; margin-bottom: 11px; }
+  .portrait canvas { height: calc(100% - 25px); }
+  .portrait-tip { opacity: 1; transform: none; bottom: 0; right: 0; font-size: 10px; }
   .cards { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {

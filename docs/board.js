@@ -129,15 +129,6 @@ function render(key) {
   }
 }
 
-function animateSection() {
-  const heading = section.querySelector("h1");
-  if (!heading) return;
-  if (!heading.querySelector(".glyph")) animateHeading(heading);
-  const portrait = section.querySelector(".portrait canvas");
-  scatterTo(section.firstElementChild, portrait ? 1100 : 550);
-  if (portrait) animatePortrait(portrait, true);
-}
-
 function route(initial = false) {
   const hash = location.hash.slice(1);
   const key = Object.hasOwn(sections, hash) && !sections[hash].href ? hash : "overview";
@@ -145,15 +136,12 @@ function route(initial = false) {
   currentSection = key;
   menu.setAttribute("aria-expanded", "false");
   render(key);
-  if (initial) {
-    const portrait = section.querySelector(".portrait canvas");
-    if (portrait) animatePortrait(portrait, false);
-    playIntro(animateSection);
-  } else {
-    window.scrollTo(0, 0);
+  if (!initial) {
+    window.scrollTo({ top: 0, behavior: "instant" });
     document.querySelector("main").focus({ preventScroll: true });
-    animateSection();
   }
+  showPortrait(section.querySelector(".portrait canvas"));
+  playPageTransition(section.querySelector("h1"));
 }
 
 const topics = [
@@ -261,8 +249,7 @@ availability.classList.toggle("open", profile.availability.open);
 
 menu.onclick = () => menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") === "false"));
 document.querySelector("#replay").onclick = () => {
-  render(currentSection);
-  playIntro(animateSection);
+  playPageTransition(section.querySelector("h1"));
 };
 document.querySelector("#chat-form").addEventListener("submit", event => {
   event.preventDefault();
